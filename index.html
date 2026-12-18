@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CULAC Invoice System v5</title>
+<title>CULAC Invoice System v6</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* ================= BASE ================= */
@@ -126,7 +126,7 @@ table.dt tfoot .words td{border-top:0;font-size:13px;font-weight:600;padding-top
 
 <!-- ================= SIDEBAR ================= -->
 <aside class="sidebar">
-  <div class="sb-head"><img id="sb-logo" alt="CULAC"><div class="ver">Invoice System v5</div></div>
+  <div class="sb-head"><img id="sb-logo" alt="CULAC"><div class="ver">Invoice System v6</div></div>
   <nav class="menu">
     <button id="m-dashboard" onclick="go('dashboard')">📊 <span>Dashboard</span></button>
     <button id="m-form" onclick="go('form')">📝 <span>สร้างใบแจ้งหนี้</span></button>
@@ -471,6 +471,53 @@ async function saveUrl(){ const u=$('s-url').value.trim(); if(!u) return alertMs
 
 /* ================= INIT ================= */
 (async function init(){ loadImages(); loadSigner(); $('f-date').value=toISO(new Date()); applyBank(); addItem(); await testConn(); await loadAll(); setNextNo(); })();
+</script>
+<script>
+/* ===== v6: เชื่อมกับระบบส่งใบเสนอราคา / ใบแจ้งหนี้ (Sponsor Mail) =====
+   ระบบส่งอีเมลเปิดหน้านี้พร้อมข้อมูลงาน (#sm=...) → กรอกให้อัตโนมัติ → กด "ส่ง PDF ไประบบส่งอีเมล"
+   ระบบจะสร้าง PDF ใบแจ้งหนี้ ส่งเข้าระบบส่งอีเมล แล้วบันทึกใบแจ้งหนี้ในระบบนี้ให้ด้วย */
+const SM_URL = localStorage.getItem('sm_url') || 'https://script.google.com/macros/s/AKfycbznEu9rsg8NBV2TaYbO2_ZAgygxBtmZAMvnTVS8zjj1fJHiLxBj6FhsQDGQfJLIt2dM/exec';
+let SM = null;
+function smRead(){ try{ const m=location.hash.match(/sm=([^&]+)/); if(!m) return null; return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]))))); }catch(e){ return null; } }
+function smLoadLib(){ return window.html2pdf ? Promise.resolve() : new Promise((ok,no)=>{ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'; s.onload=ok; s.onerror=()=>no(new Error('โหลดตัวสร้าง PDF ไม่สำเร็จ')); document.head.appendChild(s); }); }
+function smBanner(){
+  const css='background:#FDF1F7;border:1.5px solid #C73A80;border-radius:12px;padding:12px 16px;margin-bottom:14px;color:#14212B;font-size:14.5px;line-height:1.6';
+  const btn='<button class="btn" style="background:#C73A80;border-color:#C73A80;color:#fff" onclick="smSend()">📤 ส่ง PDF ไประบบส่งอีเมล</button>';
+  const html='<div class="sm-banner no-print" style="'+css+'"><b style="color:#C73A80">งานจากระบบส่งอีเมล:</b> '+esc(SM.desc||'')+' · '+esc(SM.org||'')+
+    '<br>ตรวจข้อมูลที่กรอกให้แล้ว แก้ได้ตามต้องการ แล้วกดปุ่มนี้ ระบบจะส่ง PDF ไปแนบในระบบส่งอีเมล และบันทึกใบแจ้งหนี้ให้ด้วย<div style="margin-top:8px">'+btn+'</div></div>';
+  ['page-form','page-preview'].forEach(id=>{ const p=$(id); if(p&&!p.querySelector('.sm-banner')) p.insertAdjacentHTML('afterbegin',html); });
+}
+async function smInit(){
+  SM=smRead(); if(!SM) return;
+  clearForm(); go('form');
+  $('f-customer').value=SM.customer||''; $('f-ref').value=SM.ref||''; $('f-lang').value=SM.lang==='EN'?'en':'th';
+  try{ onLangChange(); }catch(e){}
+  $('items').innerHTML=''; addItem({description:SM.desc||'',quantity:1,unit:SM.lang==='EN'?'project':'โครงการ',price:Number(String(SM.amount||0).replace(/,/g,''))||0});
+  smBanner();
+}
+async function smSend(){
+  if(!SM) return;
+  const f=readForm(); const err=validate(f); if(err) return alertMsg(err,'err');
+  if(!$('edit-id').value && INVOICES.some(i=>i.invoiceNo===f.invoiceNo)){ $('f-no').value=nextNoFor(f.date); }
+  let pin=sessionStorage.getItem('sm_pin'); if(!pin){ pin=prompt('รหัสผู้ดูแลระบบส่งอีเมล'); if(!pin) return; }
+  const fx=readForm(); $('doc').innerHTML=docHTML(fx); go('preview');
+  alertMsg('กำลังสร้าง PDF และส่งไประบบส่งอีเมล...','info');
+  try{
+    await smLoadLib();
+    const doc=$('doc'), keep=doc.style.cssText; doc.style.boxShadow='none'; doc.style.minHeight='296mm';
+    const uri=await html2pdf().set({margin:0,filename:'invoice.pdf',image:{type:'jpeg',quality:0.96},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).from(doc).outputPdf('datauristring');
+    doc.style.cssText=keep;
+    const name='ใบแจ้งหนี้_'+fx.invoiceNo.replace(/[\\/:*?"<>|]/g,'-')+'.pdf';
+    const r=await fetch(SM_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'apiAttachInvoicePdf',args:[pin,SM.req,SM.inv,{invoiceNo:fx.invoiceNo,file:{name:name,type:'application/pdf',data:uri.split(',')[1]}}]})});
+    const j=await r.json(); if(!j.ok) throw new Error(j.error);
+    sessionStorage.setItem('sm_pin',pin);
+    await save(); // บันทึกใบแจ้งหนี้ในระบบนี้ด้วย
+    alertMsg('ส่ง PDF ใบแจ้งหนี้ '+fx.invoiceNo+' ไประบบส่งอีเมลแล้ว ✅ กลับไปที่ระบบส่งอีเมลแล้วกด "ดึงไฟล์ใบแจ้งหนี้"','ok');
+    SM=null; history.replaceState(null,'',location.pathname); document.querySelectorAll('.sm-banner').forEach(b=>b.remove());
+  }catch(e){ if(/รหัส/.test(e.message)) sessionStorage.removeItem('sm_pin'); alertMsg('ส่งไม่สำเร็จ: '+e.message,'err'); }
+}
+setTimeout(smInit,1200); // หลัง init เดิมโหลดข้อมูลเสร็จ
+window.addEventListener('hashchange',smInit);
 </script>
 </body>
 </html>
