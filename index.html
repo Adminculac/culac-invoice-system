@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CULAC Invoice System v8</title>
+<title>CULAC Invoice System v9</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* ================= BASE ================= */
@@ -79,7 +79,9 @@ table.list tr:hover td{background:#fff7fa}
 .doc-logo img{height:26mm;width:auto;max-width:120mm;object-fit:contain;display:inline-block}
 .doc-org .ad{font-size:12px;color:#000;margin-top:5px;line-height:1.5}
 .doc-title{display:flex;justify-content:space-between;align-items:flex-end;margin:14px 0 12px}
-.doc-title .t{font-size:30px;font-weight:700;color:var(--pink);letter-spacing:1px;line-height:1}
+.doc-title .t{font-size:30px;font-weight:700;color:var(--pink);letter-spacing:0;line-height:1}
+/* v9: ตอนสร้าง PDF ส่งเข้าระบบส่งอีเมล ห้ามมีระยะห่างตัวอักษร เพราะทำให้สระและวรรณยุกต์ภาษาไทยเคลื่อน */
+#doc.pdfmode,#doc.pdfmode *{letter-spacing:0!important;word-spacing:0!important;font-kerning:none}
 .doc-title .t small{display:block;font-size:14px;letter-spacing:0;color:#000;font-weight:600;margin-top:3px}
 .doc-meta{font-size:13.5px;text-align:right;line-height:1.7}
 .doc-meta b{display:inline-block;min-width:92px;text-align:left}
@@ -126,7 +128,7 @@ table.dt tfoot .words td{border-top:0;font-size:13px;font-weight:600;padding-top
 
 <!-- ================= SIDEBAR ================= -->
 <aside class="sidebar">
-  <div class="sb-head"><img id="sb-logo" alt="CULAC"><div class="ver">Invoice System v8</div></div>
+  <div class="sb-head"><img id="sb-logo" alt="CULAC"><div class="ver">Invoice System v9</div></div>
   <nav class="menu">
     <button id="m-dashboard" onclick="go('dashboard')">📊 <span>Dashboard</span></button>
     <button id="m-form" onclick="go('form')">📝 <span>สร้างใบแจ้งหนี้</span></button>
@@ -505,9 +507,9 @@ async function smSend(){
   alertMsg('กำลังสร้าง PDF และส่งไประบบส่งอีเมล...','info');
   try{
     await smLoadLib();
-    const doc=$('doc'), keep=doc.style.cssText; doc.style.boxShadow='none'; doc.style.minHeight='296mm';
+    const doc=$('doc'), keep=doc.style.cssText; doc.style.boxShadow='none'; doc.style.minHeight='296mm'; doc.classList.add('pdfmode'); if(document.fonts&&document.fonts.ready) await document.fonts.ready;
     const uri=await html2pdf().set({margin:0,filename:'invoice.pdf',image:{type:'jpeg',quality:0.96},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).from(doc).outputPdf('datauristring');
-    doc.style.cssText=keep;
+    doc.style.cssText=keep; doc.classList.remove('pdfmode');
     const name='ใบแจ้งหนี้_'+fx.invoiceNo.replace(/[\\/:*?"<>|]/g,'-')+'.pdf';
     const r=await fetch(SM.api||SM_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'apiAttachInvoicePdf',args:[pin,SM.req,SM.inv,{invoiceNo:fx.invoiceNo,file:{name:name,type:'application/pdf',data:uri.split(',')[1]}}]})});
     const j=await r.json(); if(!j.ok) throw new Error(j.error);
